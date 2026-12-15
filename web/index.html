@@ -1,0 +1,578 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HonestMark — разбор УПД с КИЗ</title>
+<style>
+  :root {
+    --bg: #f6f6f4;
+    --panel: #ffffff;
+    --line: #dcdcd6;
+    --text: #1f2328;
+    --muted: #6a6f76;
+    --accent: #1f5fae;
+    --accent-hover: #184c8c;
+    --danger: #a3261f;
+    --warn-bg: #fff6e0;
+    --ok-bg: #e9f4ea;
+    --err-bg: #fbeaea;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font: 15px/1.45 -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    color: var(--text);
+    background: var(--bg);
+  }
+  main { max-width: 1200px; margin: 0 auto; padding: 24px 20px 40px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 16px;
+    margin-bottom: 16px;
+  }
+  .drop {
+    border: 2px dashed var(--line);
+    border-radius: 8px;
+    padding: 22px;
+    text-align: center;
+    transition: border-color .15s, background .15s;
+  }
+  .drop.over { border-color: var(--accent); background: #eef4fb; }
+  .drop p { margin: 0 0 12px; color: var(--muted); }
+  .btn {
+    display: inline-block;
+    font: inherit;
+    padding: 7px 14px;
+    border-radius: 6px;
+    border: 1px solid var(--line);
+    background: #fff;
+    color: var(--text);
+    cursor: pointer;
+  }
+  .btn:hover { border-color: #b9b9b2; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.primary:hover { background: var(--accent-hover); }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .btn.link { border: 0; background: none; color: var(--accent); padding: 0; }
+  input[type=file] { display: none; }
+  .files-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+  .files-head h2, .result-head h2 { font-size: 16px; margin: 0; }
+  #source { color: var(--muted); font-size: 13px; word-break: break-all; }
+  #fileList {
+    list-style: none; margin: 0; padding: 0;
+    max-height: 180px; overflow: auto;
+    border: 1px solid var(--line); border-radius: 6px; background: #fafaf8;
+    font-size: 13px; font-family: ui-monospace, Menlo, Consolas, monospace;
+  }
+  #fileList li { padding: 4px 10px; border-bottom: 1px solid #eee; word-break: break-all; }
+  #fileList li:last-child { border-bottom: 0; }
+  #fileList li.empty { color: var(--muted); font-family: inherit; }
+  #fileList li.bad { color: var(--danger); }
+  .actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; flex-wrap: wrap; }
+  label.check { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+  .msg { border-radius: 6px; padding: 10px 12px; margin-bottom: 16px; white-space: pre-wrap; font-size: 14px; }
+  .msg.ok { background: var(--ok-bg); }
+  .msg.warn { background: var(--warn-bg); }
+  .msg.err { background: var(--err-bg); color: var(--danger); }
+  .result-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 8px; flex-wrap: wrap; }
+  #stats { color: var(--muted); font-size: 13px; }
+  .table-wrap { overflow: auto; max-height: 60vh; border: 1px solid var(--line); border-radius: 6px; }
+  table { border-collapse: collapse; font-size: 13px; width: max-content; min-width: 100%; }
+  th, td { padding: 5px 10px; border-bottom: 1px solid #eee; text-align: left; vertical-align: top; }
+  th { position: sticky; top: 0; background: #f0f0ec; font-weight: 600; border-bottom: 1px solid var(--line); }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  td.kiz { font-family: ui-monospace, Menlo, Consolas, monospace; }
+  tbody tr:nth-child(even) { background: #fafaf8; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>HonestMark</h1>
+  <p class="sub">Разбор УПД (XML) с кодами маркировки «Честный знак» в таблицу и Excel. Файлы обрабатываются только в браузере и никуда не отправляются.</p>
+
+  <section class="panel">
+    <div class="drop" id="drop">
+      <p>Перетащите сюда XML-файлы или папку с ними</p>
+      <button class="btn" type="button" id="pickDir">Выбрать каталог…</button>
+      <button class="btn" type="button" id="pickFiles">Выбрать файлы…</button>
+      <input type="file" id="dirInput" webkitdirectory directory multiple>
+      <input type="file" id="fileInput" accept=".xml,.XML,text/xml,application/xml" multiple>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="files-head">
+      <h2>Список XML-файлов</h2>
+      <span id="source"></span>
+    </div>
+    <ul id="fileList"><li class="empty">Файлы не выбраны</li></ul>
+    <div class="actions">
+      <label class="check"><input type="checkbox" id="makeExcel" checked> Создать Excel-файл</label>
+      <div>
+        <button class="btn" type="button" id="clearBtn" hidden>Очистить</button>
+        <button class="btn primary" type="button" id="startBtn" disabled>Разобрать</button>
+      </div>
+    </div>
+  </section>
+
+  <div id="message" class="msg" hidden></div>
+
+  <section class="panel" id="resultPanel" hidden>
+    <div class="result-head">
+      <h2>Результат</h2>
+      <span id="stats"></span>
+      <button class="btn link" type="button" id="downloadAgain">Скачать Excel</button>
+    </div>
+    <div class="table-wrap"><table id="table"></table></div>
+  </section>
+</main>
+
+<script>
+"use strict";
+
+/* ---------- Описание колонок (как Item.attributes в исходном goods.py) ---------- */
+const COLUMNS = [
+  { key: "acc_data",     header: "ДатаСчФ",         width: 10 },
+  { key: "acc_num",      header: "НомерСчФ",        width: 15 },
+  { key: "acc_org_name", header: "НаимЭконСубСост", width: 50 },
+  { key: "id_mark",      header: "КИЗ",             width: 40 },
+  { key: "row_num",      header: "НомСтр",          width: 8,  num: true },
+  { key: "name",         header: "НаимТов",         width: 40 },
+  { key: "price",        header: "ЦенаТов",         width: 10, num: true },
+  { key: "amount",       header: "КолТов",          width: 7,  num: true },
+];
+
+/* ---------- Чтение и разбор XML ---------- */
+
+// Декодирует байты по BOM или по encoding="..." из XML-пролога (обычно WINDOWS-1251).
+function decodeXml(buffer) {
+  const b = new Uint8Array(buffer);
+  if (b[0] === 0xEF && b[1] === 0xBB && b[2] === 0xBF) return new TextDecoder("utf-8").decode(b.subarray(3));
+  if (b[0] === 0xFF && b[1] === 0xFE) return new TextDecoder("utf-16le").decode(b.subarray(2));
+  if (b[0] === 0xFE && b[1] === 0xFF) return new TextDecoder("utf-16be").decode(b.subarray(2));
+  const head = new TextDecoder("latin1").decode(b.subarray(0, 256));
+  const m = head.match(/encoding\s*=\s*["']([A-Za-z0-9._:-]+)["']/);
+  let decoder;
+  try { decoder = new TextDecoder(m ? m[1] : "utf-8"); }
+  catch (e) { decoder = new TextDecoder("utf-8"); }
+  return decoder.decode(b);
+}
+
+const children = (el, name) => el ? Array.from(el.children).filter(c => c.localName === name) : [];
+const child = (el, name) => children(el, name)[0] || null;
+
+function requireAttr(el, name, where) {
+  if (!el || !el.hasAttribute(name)) throw new Error(`не найден атрибут ${where}/@${name}`);
+  return el.getAttribute(name);
+}
+
+function toNumber(value, where) {
+  const n = Number(String(value).trim().replace(",", "."));
+  if (!Number.isFinite(n)) throw new Error(`некорректное число в ${where}: «${value}»`);
+  return n;
+}
+
+// Аналог XMLParser.parse_one: возвращает строки таблицы (по строке на каждый КИЗ).
+function parseUpd(text) {
+  const doc = new DOMParser().parseFromString(text, "application/xml");
+  if (doc.getElementsByTagName("parsererror").length) throw new Error("файл не является корректным XML");
+
+  const root = doc.documentElement;
+  if (root.localName !== "Файл") throw new Error("корневой элемент не <Файл> — это не УПД");
+  const docEl = child(root, "Документ");
+  const inv = child(docEl, "СвСчФакт");
+
+  const head = {
+    acc_data: requireAttr(inv, "ДатаСчФ", "Файл/Документ/СвСчФакт"),
+    acc_num: requireAttr(inv, "НомерСчФ", "Файл/Документ/СвСчФакт"),
+    acc_org_name: requireAttr(docEl, "НаимЭконСубСост", "Файл/Документ"),
+  };
+
+  const rows = [];
+  let goodsCount = 0;
+  for (const good of children(child(docEl, "ТаблСчФакт"), "СведТов")) {
+    goodsCount++;
+    const where = "СведТов";
+    const item = {
+      ...head,
+      row_num: toNumber(requireAttr(good, "НомСтр", where), "НомСтр"),
+      name: requireAttr(good, "НаимТов", where),
+      price: toNumber(requireAttr(good, "ЦенаТов", where), "ЦенаТов"),
+      amount: toNumber(requireAttr(good, "КолТов", where), "КолТов"),
+    };
+    const marks = [];
+    for (const dop of children(good, "ДопСведТов"))
+      for (const nom of children(dop, "НомСредИдентТов"))
+        for (const kiz of children(nom, "КИЗ")) marks.push(kiz.textContent);
+
+    if (marks.length) for (const id_mark of marks) rows.push({ ...item, id_mark });
+    else rows.push({ ...item, id_mark: "" });
+  }
+  return { rows, goodsCount, markCount: rows.filter(r => r.id_mark !== "").length };
+}
+
+/* ---------- Минимальный генератор XLSX (ZIP без сжатия) ---------- */
+
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1;
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+function crc32(bytes) {
+  let c = 0xFFFFFFFF;
+  for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8);
+  return (c ^ 0xFFFFFFFF) >>> 0;
+}
+
+function makeZip(files) {
+  const enc = new TextEncoder();
+  const now = new Date();
+  const dosTime = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
+  const dosDate = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+  const parts = [], central = [];
+  let offset = 0;
+
+  for (const f of files) {
+    const name = enc.encode(f.name);
+    const data = typeof f.data === "string" ? enc.encode(f.data) : f.data;
+    const crc = crc32(data);
+
+    const local = new DataView(new ArrayBuffer(30));
+    local.setUint32(0, 0x04034B50, true);
+    local.setUint16(4, 20, true);
+    local.setUint16(6, 0x0800, true);      // имена в UTF-8
+    local.setUint16(8, 0, true);           // без сжатия
+    local.setUint16(10, dosTime, true);
+    local.setUint16(12, dosDate, true);
+    local.setUint32(14, crc, true);
+    local.setUint32(18, data.length, true);
+    local.setUint32(22, data.length, true);
+    local.setUint16(26, name.length, true);
+    local.setUint16(28, 0, true);
+    parts.push(local, name, data);
+
+    const cd = new DataView(new ArrayBuffer(46));
+    cd.setUint32(0, 0x02014B50, true);
+    cd.setUint16(4, 20, true);
+    cd.setUint16(6, 20, true);
+    cd.setUint16(8, 0x0800, true);
+    cd.setUint16(10, 0, true);
+    cd.setUint16(12, dosTime, true);
+    cd.setUint16(14, dosDate, true);
+    cd.setUint32(16, crc, true);
+    cd.setUint32(20, data.length, true);
+    cd.setUint32(24, data.length, true);
+    cd.setUint16(28, name.length, true);
+    cd.setUint32(42, offset, true);
+    central.push(cd, name);
+
+    offset += 30 + name.length + data.length;
+  }
+
+  const cdSize = central.reduce((s, p) => s + p.byteLength, 0);
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054B50, true);
+  end.setUint16(8, files.length, true);
+  end.setUint16(10, files.length, true);
+  end.setUint32(12, cdSize, true);
+  end.setUint32(16, offset, true);
+  return new Blob([...parts, ...central, end], {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  });
+}
+
+// Экранирование для XML + управляющие символы в нотации Excel (_x001D_ и т.п.).
+// В КИЗ встречается разделитель GS (0x1D), который в XML напрямую недопустим.
+function xmlText(value) {
+  return String(value)
+    .replace(/_x[0-9A-Fa-f]{4}_/g, m => "_x005F" + m.slice(2))
+    .replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]))
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F￾￿]/g,
+      c => "_x" + c.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0") + "_");
+}
+
+function colName(i) {
+  let s = "";
+  for (i++; i > 0; i = Math.floor((i - 1) / 26)) s = String.fromCharCode(65 + (i - 1) % 26) + s;
+  return s;
+}
+
+function buildXlsx(rows) {
+  const NS = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"';
+  const NSR = 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
+  const HDR = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
+  const lastCol = colName(COLUMNS.length - 1);
+  const ref = `A1:${lastCol}${rows.length + 1}`;
+
+  const strCell = (r, v) => `<c r="${r}" t="inlineStr"><is><t xml:space="preserve">${xmlText(v)}</t></is></c>`;
+  const cell = (r, v, isNum) =>
+    v === "" || v == null ? "" :   // пустые значения — пустая ячейка, как в xlsxwriter
+    isNum && typeof v === "number" && Number.isFinite(v) ? `<c r="${r}"><v>${v}</v></c>` : strCell(r, v);
+
+  const sheetRows = [];
+  sheetRows.push(`<row r="1">${COLUMNS.map((c, j) => strCell(colName(j) + 1, c.header)).join("")}</row>`);
+  rows.forEach((row, i) => {
+    const r = i + 2;
+    sheetRows.push(`<row r="${r}">${COLUMNS.map((c, j) => cell(colName(j) + r, row[c.key], c.num)).join("")}</row>`);
+  });
+
+  const cols = COLUMNS.map((c, j) =>
+    `<col min="${j + 1}" max="${j + 1}" width="${c.width + 0.7109375}" customWidth="1"/>`).join("");
+
+  const sheet = `${HDR}<worksheet ${NS} ${NSR}><dimension ref="${ref}"/><cols>${cols}</cols>` +
+    `<sheetData>${sheetRows.join("")}</sheetData><tableParts count="1"><tablePart r:id="rId1"/></tableParts></worksheet>`;
+
+  const table = `${HDR}<table ${NS} id="1" name="Table1" displayName="Table1" ref="${ref}" totalsRowShown="0">` +
+    `<autoFilter ref="${ref}"/><tableColumns count="${COLUMNS.length}">` +
+    COLUMNS.map((c, j) => `<tableColumn id="${j + 1}" name="${xmlText(c.header)}"/>`).join("") +
+    `</tableColumns><tableStyleInfo name="TableStyleMedium2" showFirstColumn="0" showLastColumn="0" showRowStripes="1" showColumnStripes="0"/></table>`;
+
+  const styles = `${HDR}<styleSheet ${NS}><fonts count="1"><font><sz val="11"/><name val="Calibri"/><family val="2"/></font></fonts>` +
+    `<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>` +
+    `<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>` +
+    `<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>` +
+    `<cellXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/></cellXfs>` +
+    `<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+
+  const REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+  const CT = "application/vnd.openxmlformats-officedocument";
+  return makeZip([
+    { name: "[Content_Types].xml", data: `${HDR}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">` +
+      `<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>` +
+      `<Default Extension="xml" ContentType="application/xml"/>` +
+      `<Override PartName="/xl/workbook.xml" ContentType="${CT}.spreadsheetml.sheet.main+xml"/>` +
+      `<Override PartName="/xl/worksheets/sheet1.xml" ContentType="${CT}.spreadsheetml.worksheet+xml"/>` +
+      `<Override PartName="/xl/tables/table1.xml" ContentType="${CT}.spreadsheetml.table+xml"/>` +
+      `<Override PartName="/xl/styles.xml" ContentType="${CT}.spreadsheetml.styles+xml"/></Types>` },
+    { name: "_rels/.rels", data: `${HDR}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+      `<Relationship Id="rId1" Type="${REL}/officeDocument" Target="xl/workbook.xml"/></Relationships>` },
+    { name: "xl/workbook.xml", data: `${HDR}<workbook ${NS} ${NSR}><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>` },
+    { name: "xl/_rels/workbook.xml.rels", data: `${HDR}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+      `<Relationship Id="rId1" Type="${REL}/worksheet" Target="worksheets/sheet1.xml"/>` +
+      `<Relationship Id="rId2" Type="${REL}/styles" Target="styles.xml"/></Relationships>` },
+    { name: "xl/worksheets/sheet1.xml", data: sheet },
+    { name: "xl/worksheets/_rels/sheet1.xml.rels", data: `${HDR}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+      `<Relationship Id="rId1" Type="${REL}/table" Target="../tables/table1.xml"/></Relationships>` },
+    { name: "xl/tables/table1.xml", data: table },
+    { name: "xl/styles.xml", data: styles },
+  ]);
+}
+
+function workbookName(d = new Date()) {
+  const p = n => String(n).padStart(2, "0");
+  return `HM_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}T${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.xlsx`;
+}
+
+function download(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+/* ---------- Интерфейс ---------- */
+
+const $ = id => document.getElementById(id);
+const isXml = name => name.toLowerCase().endsWith(".xml");
+let selected = [];     // [{ name, file }]
+let lastRows = null;
+
+function showMessage(kind, text) {
+  const m = $("message");
+  m.className = "msg " + kind;
+  m.textContent = text;
+  m.hidden = false;
+}
+function hideMessage() { $("message").hidden = true; }
+
+function clearResult() {
+  lastRows = null;
+  $("table").replaceChildren();
+  $("resultPanel").hidden = true;
+}
+
+function setFiles(entries, sourceLabel) {
+  hideMessage();
+  clearResult();
+  selected = entries
+    .filter(e => isXml(e.name))
+    .sort((a, b) => a.name.localeCompare(b.name, "ru"));
+  const list = $("fileList");
+  list.replaceChildren();
+  if (!selected.length) {
+    const li = document.createElement("li");
+    li.className = "empty";
+    li.textContent = entries.length ? "Среди выбранных нет XML-файлов" : "Файлы не выбраны";
+    list.appendChild(li);
+  }
+  for (const e of selected) {
+    const li = document.createElement("li");
+    li.textContent = e.name;
+    e.li = li;
+    list.appendChild(li);
+  }
+  $("source").textContent = selected.length ? `${sourceLabel} · ${selected.length} шт.` : "";
+  $("startBtn").disabled = !selected.length;
+  $("clearBtn").hidden = !entries.length;
+}
+
+// Из выбора каталога берём только файлы верхнего уровня — как в исходной программе (glob("*.*")).
+$("dirInput").addEventListener("change", e => {
+  const files = Array.from(e.target.files);
+  const top = files.filter(f => (f.webkitRelativePath || f.name).split("/").length <= 2);
+  const dir = files[0] && files[0].webkitRelativePath ? files[0].webkitRelativePath.split("/")[0] : "";
+  setFiles(top.map(f => ({ name: f.name, file: f })), dir ? `Каталог «${dir}»` : "Каталог");
+  e.target.value = "";
+});
+$("fileInput").addEventListener("change", e => {
+  setFiles(Array.from(e.target.files).map(f => ({ name: f.name, file: f })), "Выбранные файлы");
+  e.target.value = "";
+});
+$("pickDir").addEventListener("click", () => $("dirInput").click());
+$("pickFiles").addEventListener("click", () => $("fileInput").click());
+$("clearBtn").addEventListener("click", () => setFiles([], ""));
+
+/* Drag & drop: файлы и папки (из папки — только файлы верхнего уровня) */
+const drop = $("drop");
+["dragenter", "dragover"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach(t => drop.addEventListener(t, () => drop.classList.remove("over")));
+window.addEventListener("dragover", e => e.preventDefault());
+window.addEventListener("drop", e => e.preventDefault());
+
+function readDirEntries(dirEntry) {
+  const reader = dirEntry.createReader();
+  return new Promise((resolve, reject) => {
+    const all = [];
+    const next = () => reader.readEntries(batch => {
+      if (!batch.length) resolve(all);
+      else { all.push(...batch); next(); }
+    }, reject);
+    next();
+  });
+}
+const entryFile = entry => new Promise((res, rej) => entry.file(res, rej));
+
+drop.addEventListener("drop", async e => {
+  e.preventDefault();
+  const items = Array.from(e.dataTransfer.items || []);
+  const entries = items.map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+  try {
+    if (!entries.length) {
+      setFiles(Array.from(e.dataTransfer.files).map(f => ({ name: f.name, file: f })), "Перетащенные файлы");
+      return;
+    }
+    const result = [];
+    let dirName = "";
+    for (const entry of entries) {
+      if (entry.isFile) result.push({ name: entry.name, file: await entryFile(entry) });
+      else if (entry.isDirectory) {
+        dirName = entry.name;
+        for (const sub of await readDirEntries(entry))
+          if (sub.isFile) result.push({ name: sub.name, file: await entryFile(sub) });
+      }
+    }
+    const label = entries.length === 1 && dirName ? `Каталог «${dirName}»` : "Перетащенные файлы";
+    setFiles(result, label);
+  } catch (err) {
+    showMessage("err", "Не удалось прочитать перетащенные файлы:\n" + err);
+  }
+});
+
+function renderTable(rows) {
+  const table = $("table");
+  const thead = document.createElement("thead");
+  const hr = document.createElement("tr");
+  for (const c of COLUMNS) {
+    const th = document.createElement("th");
+    th.textContent = c.header;
+    hr.appendChild(th);
+  }
+  thead.appendChild(hr);
+
+  const tbody = document.createElement("tbody");
+  const fmt = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 10 });
+  for (const row of rows) {
+    const tr = document.createElement("tr");
+    for (const c of COLUMNS) {
+      const td = document.createElement("td");
+      const v = row[c.key];
+      td.textContent = c.num && typeof v === "number" ? fmt.format(v) : v;
+      if (c.num) td.className = "num";
+      if (c.key === "id_mark") td.className = "kiz";
+      tr.appendChild(td);
+    }
+    tbody.appendChild(tr);
+  }
+  table.replaceChildren(thead, tbody);
+}
+
+$("startBtn").addEventListener("click", async () => {
+  const btn = $("startBtn");
+  btn.disabled = true;
+  hideMessage();
+  clearResult();
+
+  const rows = [];
+  const errors = [];
+  let goods = 0, marks = 0, okFiles = 0;
+
+  for (const entry of selected) {
+    entry.li.classList.remove("bad");
+    entry.li.title = "";
+    try {
+      const res = parseUpd(decodeXml(await entry.file.arrayBuffer()));
+      rows.push(...res.rows);
+      goods += res.goodsCount;
+      marks += res.markCount;
+      okFiles++;
+    } catch (err) {
+      errors.push(`${entry.name}: ${err.message}`);
+      entry.li.classList.add("bad");
+      entry.li.title = err.message;
+    }
+  }
+  btn.disabled = false;
+
+  const errText = errors.length ? `Не удалось разобрать файлов: ${errors.length}\n` + errors.join("\n") : "";
+
+  if (!rows.length) {
+    showMessage(errors.length ? "err" : "warn", errText || "В XML-файлах отсутствуют данные по КИЗ!");
+    return;
+  }
+
+  lastRows = rows;
+  renderTable(rows);
+  $("stats").textContent = `Файлов: ${okFiles} · товарных строк: ${goods} · КИЗ: ${marks} · строк в таблице: ${rows.length}`;
+  $("resultPanel").hidden = false;
+
+  let info = "";
+  if ($("makeExcel").checked) {
+    const name = workbookName();
+    download(buildXlsx(rows), name);
+    info = `Создан файл ${name} (сохранён в папку загрузок браузера)`;
+  }
+  if (!marks) info = (info ? info + "\n" : "") + "Внимание: в файлах нет ни одного КИЗ.";
+  if (errText) showMessage("err", (info ? info + "\n\n" : "") + errText);
+  else if (info) showMessage(marks ? "ok" : "warn", info);
+});
+
+$("downloadAgain").addEventListener("click", () => {
+  if (lastRows) download(buildXlsx(lastRows), workbookName());
+});
+</script>
+</body>
+</html>
