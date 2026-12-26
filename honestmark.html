@@ -234,6 +234,13 @@ function requireAttr(el, name, where) {
   return el.getAttribute(name);
 }
 
+// Берёт первый из атрибутов names, который есть у элемента (в разных версиях формата имена разные).
+function requireAnyAttr(el, names, where) {
+  const name = names.find(n => el && el.hasAttribute(n));
+  if (!name) throw new Error(`не найден атрибут ${names.map(n => `${where}/@${n}`).join(" или ")}`);
+  return el.getAttribute(name);
+}
+
 function toNumber(value, where) {
   const n = Number(String(value).trim().replace(",", "."));
   if (!Number.isFinite(n)) throw new Error(`некорректное число в ${where}: «${value}»`);
@@ -251,8 +258,9 @@ function parseUpd(text) {
   const inv = child(docEl, "СвСчФакт");
 
   const head = {
-    acc_data: requireAttr(inv, "ДатаСчФ", "Файл/Документ/СвСчФакт"),
-    acc_num: requireAttr(inv, "НомерСчФ", "Файл/Документ/СвСчФакт"),
+    // Формат 5.01: ДатаСчФ/НомерСчФ, формат 5.03: ДатаДок/НомерДок
+    acc_data: requireAnyAttr(inv, ["ДатаСчФ", "ДатаДок"], "Файл/Документ/СвСчФакт"),
+    acc_num: requireAnyAttr(inv, ["НомерСчФ", "НомерДок"], "Файл/Документ/СвСчФакт"),
     acc_org_name: requireAttr(docEl, "НаимЭконСубСост", "Файл/Документ"),
   };
 
